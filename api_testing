@@ -1,0 +1,230 @@
+API Testing
+==========
+
+APIs (Application Programming Interfaces) enable software systems and applications to communicate and share data. API testing is important as vulnerabilities in APIs may undermine core aspects of a website's confidentiality, integrity, and availability.
+All dynamic websites are composed of APIs, so classic web vulnerabilities like SQL injection could be classed as API testing.
+
+API Recon
+--------
+
+To begin with, we should find out as much information as possible about the API, to discover its attack surface.
+First, identify API endpoints. These are locations where an API receives requests about a specific resource on its server. For example, consider the following GET request:
+GET /api/books HTTP/1.1
+Host: example.com
+The API endpoint for this request is /api/books. This results in an interaction with the API to retrieve a list of books from a library. Another API endpoint might be, for example, /api/books/mystery, which would retrieve a list of mystery books.
+Once we have identified the endpoints, we need to determine how to interact with them. This enables us to construct valid HTTP requests to test the API. For example, we should find out information about:
+  - the input data the API processes, including both compulsory and optional parameters
+  - the types of requests the API accepts, including supported HTTP methods and media formats
+  - rate limits and authentication mechanisms
+
+API Documentation
+----------------
+
+APIs are usually documented so that developers know how to use and integrate with them. Documentation can be both human and machine readable forms. Human-readable documentation is designed for developers to understand how to use the  API. Machine-readable documentation is designed to be processed by software for automating tasks like API integration and validation.
+Always start recon with API documentation if it is publicly available.
+
+Discovering API documentation
+----------------------------
+Even if API documentation isn't openly avaliable, we may still be able to access it by browsing applications that use the API.
+To do this, look for endpoints that may refer to API documentation, for example:
+  - /api
+  - /swagger/index.html
+  - /openapi.json
+If we identify an endpoint for a resource, make sure to investigate the base path. For example, if we identify the resource endpoint /api/swagger/v1/users/123, then we should investigate the following paths:
+  - /api/swagger/v1
+  - /api/swagger
+  - /api
+
+Using machine-readable documentation
+-----------------------------------
+We can use a range of automated tools to analyze any machine-readable API documentation that we find.
+Burp Scanner to crawl and audit OpenAPI documentation, or any other documentation in JSON or YAML format.
+We may also be able to use specialized tools to test the documented endpoints, such as Postman or SoapUI.
+
+Identifying API endpoints
+------------------------
+
+We can also gather a lot of information by browsing applications that use the API. This is often worth doing even we have access to API documentation, as sometimes documentation may be inaccurate or out of date.
+While browsing the application, look for patterns that suggest API endpoints in the URL structure, such as /api/. Also look out for JS files. These can contain references to API endpoints that we haven't triggered directly via the browser.
+
+Interacting with API endpoints
+-----------------------------
+Once we have identified API endpoints, interact with them using Burp Repeater and Intruder. This enables us to observe the API's behaviour and discover additional attack surface. For example, we could investigate how the API responds to changingn the HTTP method and media type.
+As we interact with the API endpoints, review error messages and other responses closely. Sometimes these include information that we can use to construct a valid HTTP request.
+
+Identifying supported HTTP methods:
+- GET: retrieves data from a resource
+- PATCH: applies partial changes to a resource
+- OPTIONS: retrieves information on the types of request methods that can be used on a resource
+An API endpoint may support different HTTP methods. It is therefore important to test all potential methods when we are investigating API endpoints. This may enable us to identify additional endpoint funcitonality, opening up more attack surface.
+For example, the endpoint /api/tasks may support the following methods:
+  - GET /api/tasks: retireves a list of tasks
+  - POST /api/tasks: creates a new task
+  - DELETE /api/tasks: deletes a task
+When testing different HTTP methods, target low-priority objects. This helps make sure that we avoid unintended consequences.
+
+Identifying supported content types:
+API endpoints often expect data in a specific format. They may therrefore behave differently depending on the content type of the data provided in a request. Changing the content type may enable us to:
+  - trigger errors that disclose useful information
+  - bypass flawed defenses
+  - take advantage of differences in processing logic
+To change the content type, modify the Content-Type header, then reformat the request body accordingly.
+
+Finding hidder Parameters
+------------------------
+
+When we are doing API recon, we may find undocumented parameteres that the API supports. We can attempt to use these to change the application's behaviour.
+
+Mass assignment vulnerabilities
+------------------------------
+Mas assignment (also known as auto-binding) can inadvertently create hidden parameters. It occurs when software frameworks automatically bind request parameters. It occurs when software frameworks automatically bind request parameters to fields on an internal object. Mass assignment may therefore result in the application supporting parametters that were never intended to be processed by the developer.
+
+Identifying hidden parameters:
+Since mass assignment creates parameters from object fields, we can often identify these hidden parameters by manually examining objects returned by the API.
+For example, consider a PATCH /api/users request, which enables users to update their username and email, and includes the following JSON:
+{
+    "username": "wiener",
+    "email": "wiener@example.com",
+}
+A concurrent GET /api/users/123 request returns the following JSON:
+{
+    "id": 123,
+    "name": "John Doe",
+    "email": "john@example.com",
+    "isAdmin": "false"
+}
+This may indicate that the hidden id and isAdmin parameters are bound to the internal user object, alongside the updated username and email parameters.
+
+Testing mass assignment vulnerabilities:
+To test whether we can modify the enumerated isAdmin parameter value, add it to the PATCH request:
+In addition, send a PATCH request with an invalid isAdmin parameter value:
+{
+    "username": "wiener",
+    "email": "wiener@example.com",
+    "isAdmin": "foo",
+}
+If the application behaves differently, this may suggest that the invalid value impacts the query logic, but the value doesn't. This may indicate that the parameter can be successfully updated by the user.
+If the isAdmin value in the request is bound to the user object without adequate validation and sanitization, the user wiener may be incorrectly granted admin privileges.
+
+Preventing Vulnerabilities in APIs
+---------------------------------
+
+When designing APIs, make sure that security si a consideration from the beginning. In particular, make sure that:
+  - secure our documentation if we don't intend our API to be publicly accessible
+  - ensure our documentation is kept up to date so that legitimate testers have full visibility of the API's attack surface
+  - apply an allowlist of permitted HTTP methods
+  - validate that the content type is expected for each request or response
+  - use generic error messages to avoid giving away information that may be useful for an attacker
+  - use protective measures on all versions of our API, not just the current production version
+To prevent mass assignment vulnerabilities, allowlist the properties that can be updated by teh user, and blocklist sensitive properties that shouldn't be updated by the user.
+
+Server-Side Parameter Pollution
+------------------------------
+
+Some systems contain internal APIs that aren't directly accessible from the internet. Server-side parameter pollution occurs when a website embeds user input in a server-side request to an internal API without adequate encoding. This means that an attacker may be able to manipulate or inject parameters, which may enable them to, for example:
+  - override existing parameters
+  - modify the application behaviour
+  - access unauthorized data
+This vulnerability is sometimes called HTTP parameter pollution. However, this term is also used to refer to a WAF bypass technique.
+
+Testing for Server-Side Parameter Pollution in the Query String
+--------------------------------------------------------------
+
+To test for server-side parameter pollution in the query string, place query syntax characters like #, &, and = in the input and observer how the application responds.
+Consider a vulnerable application that enables us to search for other users based on their username. When we search for a user, the browser makes the following request:
+GET /userSearch?name=peter&back=/home
+To retrieve user information, the server queries an internal API with the following request:
+GET /users/search?name=peter&publicProfile=true
+
+Truncating query strings
+-----------------------
+We can use a URL-encoded # character to truncate the server-side request. To help us interpret the response, we could also add a string after the # character.
+For example, we could modify the query string ot the following:
+GET /userSearch?name=peter%23foo&back=/home
+The front-end will try to access the following URL:
+GET /users/search?name=peter#foo&publicProfile=true
+It is essential to URL-encode the # character. Otherwise the front-end application will interpret it as a fragment identifier and it won't be passed to the internal API.
+Review the response for clues about whether the query has been truncated. For example, if the response returns the user peter, the server-side query may have been truncated. If an Invalid name error message is returned, the application may have treated foo as part of the username. This suggests that the server-side request may not have been truncated.
+If we are able to truncate the server-side request, this removes the requirement for the publicProfile field to be set to true. We may be able to exploit this to return non-public user profiles.
+
+Injecting invalid parameters
+---------------------------
+If we are able to modify the query string, we can then attempt to add a second valid parameter to the server-side request.
+For example, if we have identified the email parameter, we could add it to the query string as follows:
+GET /userSearch?name=peter%26email=foo&back=/home
+This results in the following server-side request to the internal API:
+GET /users/search?name=peter&email=foo&publicProfile=true
+Review the response for clues about how the additional parameter is parsed.
+
+Overriding existing parameters
+-----------------------------
+To confirm whether the application is vulnerable to server-side parameter pollution, we could try to override the original parameter. Do this by injecting a second parameter with the same name.
+For example, we could modify the query string to the following:
+GET /userSearch?name=peter%26name=carlos&back=/home
+This results in the following server-side request to the internal API:
+GET /users/search?name=peter&name=carlos&publicProfile=true
+The internal API interprets two name parameters. The impact of this depends on how the application processes the second parameter. This varies across different web technologies. For example:
+  - PHP parses the last parametr only. This would result in a user search for carlos.
+  - ASP.NET combines both parameters. This would result in a user search for peter,carlow, which might result in an invalid username message
+  - Node.js / express parses the first parameter only. This would result in a user search for peter, giving an unchanged result.
+If we are able to override the original parameter, we may be able to conduct an exploit. For example, we could add name=administrator to the request. This may enable us to log in as the administrator user.
+Lab: just basic hints, field parameter needs to be used, brute force field name.
+
+Testing for Server-Side Parameter Pollution in REST paths
+--------------------------------------------------------
+
+A RESTful API may place parameter names and values in the URL path, rather than the query string. For example, consider the following path:
+/api/users/123
+The URL path might be broken down as follows:
+  - /api is the root API endpoint
+  - /users represents a resource, in this case users
+  - /123 represents a parameter, here an identifier for the specific user
+- Consider an application that enables us to edit user profiles based on their username. Requests are sent to the following endpoint:
+GET /edit_profile.php?name=peter
+This results in the following server-side request:
+GET /api/private/users/peter
+An attacker may be able to manipulate server-side URL path parameters to exploit the API. To test for this vulnerability, add path traversal sequences to modify parameters and observe how the application responds.
+We could submit URL-encoded peter/../admin as the value of the name parameter:
+GET /edit_profile.php?name=peter%2f..%2fadmin
+This may result in the following server-side request:
+GET /api/private/users/peter/../admin
+If the server-side client or back-end API normalize this path, it may be resolved to /api/private/users/admin.
+Lab: iterate through parent dirs in username field, till error occurs. then try out some common api filenames that might have been used. one of them would return an error for how to request user data. it has a field var in it. use that to extract passwordResetToken.
+
+Testing for Server-Side Parameter Pollution in structured data formats
+---------------------------------------------------------------------
+
+An attacker may be able to manipulate parameters to exploit vulnerabilities in the server's processing of other structured data formats, such as a JSON or XML . To test for this, inject unexpected structured data into other user inputs and see how to server responds.
+Consider an application that enalbes users to edit their profile, then applies their changes with a request to a server-side API. When we edit our name, our borwser makes the following request:
+POST /myaccount
+name=peter
+This results in the following server-side request:
+PATCH /users/7312/update
+{"name":"peter"}
+We can attempt to add the access_level parameter to the request as follows:
+POST /myaccount
+name=peter","access_level":"administrator
+If the user input is added to the server-side JSON data without adequate validation or sanitization, this results in the following server-side request:
+PATCH /users/7312/update
+{"name":"peter","access_level":"administrator"}
+This may result in the user peter being given administrator access.
+
+Consider a similar example, but where the client-side user input is in JSON data. When we edit our name, our browser makes the following request:
+POST /myaccount
+{"name": "peter"}
+This results in the following server-side request:
+PATCH /users/7312/update
+{"name":"peter"}
+We can attempt to add the access_level parameter to the request as follows:
+POST /myaccount
+{"name": "peter\",\"access_level\":\"administrator"}
+If the user input is decoded, then added to the server-side JSON data without adequate encoding, this results in the following server-side request:
+PATCH /users/7312/update
+{"name":"peter","access_level":"administrator"}
+Again, this may result in the user peter being given administrator access.
+Structured format injection can also occur in responses. For example, this can occur if user input is sotred securely in a database, then embedded into a JSON response from a back-end API without adequate encoding. We can usually detect and exploit structured format injection in responses in the same way we can in requests.
+
+Preventing Server-Side Parameter Pollution
+-----------------------------------------
+
+To prevent server-side parameter pollution, use an allowlist to define characters that don't need encoding, and make sure all other user input is encoded before it is included in a server-side request. We should also make sure that all inputs adhere to the expected format and structure.

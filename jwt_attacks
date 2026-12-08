@@ -1,0 +1,218 @@
+JWT Attacks
+==========
+
+What are JWTs?
+-------------
+
+JSON web tokens (JWTs) are a standardized format for sending cryptographically signed JSON data between systems. They can theoretically contain any kind of data, but are most commonly used to send information ("claims") about users as part of authentication, session handling, and access control mechanisms.
+Unlike with classic session tokens, all of the data that a server needs is stored client-side within the JWT itself. This makes JWTs a popular choice for highly distributed websites where users need to interact seamlessly with multiple back-end servers.
+
+JWT Format
+---------
+A JWT consists of 3 parts: a header, a payload, and a signature. These are each sepearated by a dot, as shown:
+eyJraWQiOiI5MTM2ZGRiMy1jYjBhLTRhMTktYTA3ZS1lYWRmNWE0NGM4YjUiLCJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJwb3J0c3dpZ2dlciIsImV4cCI6MTY0ODAzNzE2NCwibmFtZSI6IkNhcmxvcyBNb250b3lhIiwic3ViIjoiY2FybG9zIiwicm9sZSI6ImJsb2dfYXV0aG9yIiwiZW1haWwiOiJjYXJsb3NAY2FybG9zLW1vbnRveWEubmV0IiwiaWF0IjoxNTE2MjM5MDIyfQ.SYZBPIBg2CRjXAJ8vCER0LA_ENjII1JakvNQoP-Hw6GG1zfl4JyngsZReIfqRvIAEi5L4HV0q7_9qGhQZvy9ZdxEJbwTxRs_6Lb-fZTDpW6lKYNdMyjw45_alSCZ1fypsMWz_2mTpQzil0lOtps5Ei_z7mM7M8gCwe_AGpI53JxduQOaB5HkT5gVrv9cKu9CsW5MS6ZbqYXpGyOG5ehoxqm8DL5tFYaW3lB50ELxi0KsuTKEbD0t5BCl0aCR2MBJWAbN-xeLwEenaqBiwPVvKixYleeDQiBEIylFdNNIMviKRgXiYuAvMziVPbwSgkZVHeEdF5MQP1Oe2Spac-6IfA
+The header and payload parts of a JWT are just base64url-encoded JSON objects. The header contains metadata about hte token itself, while the payload contains the actual "claims" about the user. For example, we can decode the payload from the token above to reveal the following claims:
+{
+    "iss": "portswigger",
+    "exp": 1648037164,
+    "name": "Carlos Montoya",
+    "sub": "carlos",
+    "role": "blog_author",
+    "email": "carlos@carlos-montoya.net",
+    "iat": 1516239022
+}
+In most cases, this data can be easily read or modified by anyone with access to the token. Therefore, the security of any JWT-based mechanism is heavily reliant on the cryptographic signature.
+
+JWT signature
+------------
+The server that issues the token typically generates the signature by hashing the header and payload. In some cases, they also encrypt the resulting hash. Either way, this process involves a secret signing key. This mechanism provides a way for servers to verify that none of the data within the token has been tampered with since it was issued:
+  - as the signature is directly derived from the rest of the token, changing a single byte of the header or payload results in a mismatched signature
+  - withouth knowing the server's secret signing key, it shouldn't be possible to generate the correct signature for a given header or payload
+
+JWT vs JWS vs JWE
+----------------
+The JWT specification is actually very limited. It only defines a format for representing information as a JSON object that can be transferred between two parties. In practice, JWTs aren't really used as a standalone entity. The JWT spec is extended by both the JSON Web Signature (JWS) and JSON Web Encryption (JWE) specifications, which define concrete ways of actually implementing JWTs.
+In other words, a JWT is usually either a JWS or JWE token.
+
+What are JWT Attacks?
+--------------------
+
+JWT attacks involve a user sending modified JWTs to the server in order to achieve a malicious goal. Typically, this goal is to bypass authentication and access controls by impersonating another user who has already been authenticated.
+
+Impact of JWT Attacks
+--------------------
+
+If an attacker is able to create their ow valid tokens with arbitrary values, they may be able to escalate their own privileges or impersonate other users, taking full control of their accounts.
+
+How do Vulnerabilities to JWT attacks arise?
+-------------------------------------------
+
+JWT vulnerabilities typically arise due to flawed JWT handling within the application itself. The various specifications related to JWTs are relatively flexible by design, allowing website developers to decide many implementation details for themselves. This can result in them accidentally introducing vulnerabilities even when using battle-hardened libraries.
+These implementation flaws usually mean that the signature of the JWT is not verified properly. This enables an attacker to tamper with the values passed to the application via the token's payload. Teven if the signature is robustly verified, whether it can truly be trusted relies heavily on the server's secret key remaining secret. If this key is leaked in some way, or can be guessed or brute-forced, an attacker can generate valid signature for any arbitrary token, compromising the entire mechanism.
+
+Exploiting flawed JWT signature verification
+-------------------------------------------
+
+By design, servers don't usually store any information about the JWTs that they issue. Instead, each token is an entirely self-containted entity. This has several advantages, but also introduces a fundamental problem - the server doesn't actually know anything aobut the original contents of the token, or even what the original signature was. Therefore, if the server doesn't verify the signature properly, there is nothing to stop an attacker from making arbitrary changes to the rest of the token.
+For exmaple, consider a JWT containing the following claims:
+{
+    "username": "carlos",
+    "isAdmin": false
+}
+If the server identifies the session based on this username, modifying its value might enable an attacker to impersonate other logged-in users. Similarly, if the isAdmin value is used for access control, this could provide a simple vector for privilege escalation.
+
+Accepting arbitrary signatures
+-----------------------------
+JWT libraries typically provide one method for verifying tokens and another that just decodes them. For example, the Node.js library jsonwebtoken has verify() and decode().
+Occasionally, developers confuse these two methods and only pass incoming tokens to the decode() method. This effectively means that the application doesn't verify the signature at all.
+
+Accepting tokens with no signature
+---------------------------------
+Among other things, the JWT header contains an alg parameter. This tells the server which algorithm was used to sign the token and, therefore, which algorithm it needs to use when verifying the signature.
+{
+    "alg": "HS256",
+    "typ": "JWT"
+}
+This is inherently flawed because the server has no option but to implicitly trust user-controllable input from the token which, at this point, hasn't been verified at all.
+JWTs can be signed using a range of different algorithms, but can also be left unsigned. In this case, the alg parameter is set to none, which indicates a so-called "unsecured JWT". Due to the obvious dangers of this, servers usually reject tokens with no signature. However, as this kind of filtering relies on string parsing, we can sometimes bypass these filters using classic obfuscation techniques, such as mixed capitalization and unexpected encodings.
+Even if the token is unsigned, the payload must still be terminated with a trailing dot.
+
+Brute-Forcing Secret Keys
+------------------------
+
+Some signing algorithms, such as HS256 (HMAC + SHA-256), use an arbitrary, standalone string as the secret key. Just like a password, it is crucial that this secret can't be easily guessed or brute-forced by an attacker. Otherwise, they may be able to create JWTs with any header and payload values they like, then use the key to re-sign the token with a valid signature.
+When implementing JWT applications, developers sometimes make mistakes like forgettting to change default or placeholder secrets. They may even copy and past code snippets they find online, the nforget to chagne a hardcoded secret that's provided as an example. In this case, it can be trivial for a known attacker to brute-force a server's secret using a wordlist of well-knwon secrets.
+
+JWT Header Parameter Injections
+------------------------------
+
+According to the JWS specification, only the alg header parameter is mandatory. In practice, however, JWT headers (also known as JOSE headers) often contain several other parameters. The folowing ones are of particular interest to attackers:
+  - jwk (JSON Web Key): provides an embedded JSON object representing the key
+  - jku (JSON Web Key Set URL): provides a URL from which servers can fetch a set of keys containing the correct key
+  - kid (Key ID): provides an ID that servers can use to identify the correct key in cases where there are multiple keys to choose from. Depending on the format of the key, this may have a matching kid parameter.
+
+Injecting self-signed JWTs via the jwk parameter
+-----------------------------------------------
+The JSON Web Signature (JWS) specification describes an optional jwk header parameter, which servers can use to embed their public key directly within the token itself in JWK format.
+An example of a JWT header:
+{
+    "kid": "ed2Nf8sb-sD6ng0-scs5390g-fFD8sfxG",
+    "typ": "JWT",
+    "alg": "RS256",
+    "jwk": {
+        "kty": "RSA",
+        "e": "AQAB",
+        "kid": "ed2Nf8sb-sD6ng0-scs5390g-fFD8sfxG",
+        "n": "yy1wpYmffgXBxhAUJzHHocCuJolwDqql75ZWuCQ_cb33K2vh9m"
+    }
+}
+Ideally, servers should only use a limited whitelist of public keys to verify JWT signatures. However, misconfigured servers sometimes use any key that is embedded in the jwk parameter.
+We can exploit this behaviour by signing a modified JWT using our own RSA private key, then embedding the matching public key in the jwk header.
+
+Injecting self-signed JWTs via the kid parameter
+-----------------------------------------------
+Servers may use several cryptographic keys for signing different kinds of data, not just JWTs. For this reason, the headre of a JWT may contain a kid parameter, which helps the server identify which key to use when verifying the signature.
+Verification keys are often stored as a JWK Set. In this case, the server may simply look for the JWK with teh same kid as the token. However, the JWS specification doesn't define a concrete structure for this ID - it is just an arbitrary string of the developer's choosing. For example, they might use the kid parameter to point to a particular entry in a database, or even the name of a file.
+If this parameter is also vulnerable to directory traversal, an attacker could potentially force the server to use an arbitrary file from its filesystem as the verification key.
+{
+    "kid": "../../path/to/file",
+    "typ": "JWT",
+    "alg": "HS256",
+    "k": "asGsADas3421-dfh9DGN-AFDFDbasfd8-anfjkvc"
+}
+This is especially dangerous if the server also supports JWTs signed using a symmetric algorithm. In this case, an attacker could potentially point the kid parameter to a predictable, static file, then sign the JWT using a secret that matches the contents of this file.
+We could theoretically do this with any file, but one of the simplest methods is to use /dev/null, which is present on most Linux systems.
+
+Other interesting JWT header parameters
+--------------------------------------
+- cty (Content Type): sometimes used to declare a media type for the content in the JWT payload. This is usually omitted from the header, but the underlying parsing library may support it anyway. If we have found a way to bypass signature verification, we can try injecting a cty header to change the content type to text/xml or application/x-java-serialized-object, which can potentially enable new fectors for XXE and deserialization attacks
+- x5c (X.509 Certificate Chain): sometimes used to pass teh X.509 public key certificate or certificate chain of the key used to digitally sign the JWT. This header paameter can be used to inject self-signed certificates, similar to the jwk header injection attacks. Due to the complexity of the X.509 format and its extensions, parsing these certificates can also introduce vulnerabilities.
+
+JWT Algorithm Confusion
+----------------------
+
+Occur when an attacker is able to force the server to verify the signature of a JSON web token using a different algorithm than is intended by the website's developers. If this case isn't handled properly, this may enable attackers to forge valid JWTs containing arbitrary values without needing to know the server's secret signing key.
+
+Symmetric vs Asymmetric Algorithms
+---------------------------------
+JWTs can be signed using a range of different algorithms. Some of these, such as HS256 (HMAC + SHA-256) use a "symmetric" key. This means that the server uses a single key to both sign and verify the token. Clearly, this needs to be kept secret.
+Other algorithms, such as RS256 (RSA + SHA-256) use an "asymmetric" key pair. This consists of a private key, which the server uses to sign the token, and a mathematically related public key that can be used to verify the signature.
+
+How do algorithm confusion vulnerabilities arise?
+------------------------------------------------
+Algorithm confusion vulnerabilities typically arise due to flawed implementation of JWT libraries. Although the actual verification process differs depending on the algorithm used, many libraries provide a single, algorithm-agnostic method for verifying signatures. These methods rely on the alg parameter in the token's header to determine the type of verification they should perform.
+A simplified version of what the declaration for a generic verify() method might look like in a JWT library:
+function verify(token, secretOrPublicKey){
+    algorithm = token.getAlgHeader();
+    if(algorithm == "RS256"){
+        // Use the provided key as an RSA public key
+    } else if (algorithm == "HS256"){
+        // Use the provided key as an HMAC secret key
+    }
+}
+Problems arise when website developers who subsequently use this method assume that it will exclusively handle JWTs signed using an asymmetric algorithm like RS256. Due to this flawed assumption, they may always pass a fixed public key to the method:
+publicKey = <public-key-of-server>;
+token = request.getCookie("session");
+verify(token, publicKey);
+In this case, if the server receives a token signed using a symmetric algorithm like HS256, the library's generic verify() method will treat the public key as an HMAC secret. This means thatt an attacker could sign the token using HS256 and the public key, and the server will use the same public key to verify the signature.
+
+Performing an algorithm confusion attack
+---------------------------------------
+
+An algorithm confusion attack generally involves the ofllowing high-level steps:
+1. obtain the server's public key
+Servers sometimes expose their public keys as JSON Web Key objects via a standard endpoint mapped to /jwks.json or /.well-known/jwks.json, for example. These may be stored in an array of JWKs caalled keys. This is known as a JWK Set.
+{
+    "keys": [
+        {
+            "kty": "RSA",
+            "e": "AQAB",
+            "kid": "75d0ef47-af89-47a9-9061-7c02a610d5ab",
+            "n": "o-yy1wpYmffgXBxhAUJzHHocCuJolwDqql75ZWuCQ_cb33K2vh9mk6GPM9gNN4Y_qTVX67WhsN3JvaFYw-fhvsWQ"
+        },
+        {
+            "kty": "RSA",
+            "e": "AQAB",
+            "kid": "d8fDFo-fS9-faS14a9-ASf99sa-7c1Ad5abA",
+            "n": "fc3f-yy1wpYmffgXBxhAUJzHql79gNNQ_cb33HocCuJolwDqmk6GPM4Y_qTVX67WhsN3JvaFYw-dfg6DH-asAScw"
+        }
+    ]
+}
+Even if the key isn't exposed publicly, we may be able to extract it from a pair of existing JWTs.
+
+2. convert the public key to a suitable format
+Although the server may expose their public key in JWK format, when verifying the signature of a token, it will use its own copy of the key from its local filesystem or dataabase. This may be stored in a different format.
+In order for the attack to work, the version of the key that we use to sign the JWT must be identical to the server's local copy. In addition to being in the same format, every single byte must match, including any non-printing characters.
+
+3. modify our JWT
+Once we have the public key in a suitable format, we can modify the JWT however we like. Just make sure theat the alg header is set to HS256.
+
+4. sign the JWT using the public key
+Sign the token using the HS256 algorithm with the RSA public key as the secret.
+
+Lab: same steps as above.
+
+Deriving public keys from existing tokens
+----------------------------------------
+
+In cases where the public key isn't readly available, we may still be able to test for algorithm confusion by deriving the key from a pair of existing JWTs. This process is relatively simple using tools such as jwt_forgery.py.
+The script uses the JWT that we provide to calculate one or more potential values of n.
+For each potential value, the script outputs:
+  - a base64-encoded PEM key in both X.509 and PKCS1 format
+  - a forged JWT signed using each of these keys.
+Lab: fun lab, just use the script provided, rest is same as previous lab
+
+How to Prevent JWT Attacks
+-------------------------
+
+- use an up-to-date library for handling JWTs and make sure our developers fully understand how it works, along with any security implications. Modern librariesmake it more difficult for us to inadvertently implement them insecurely, but this isn't follproof due to the inherent flexibility of the related specifications
+- make sure to perform robust signature verifiacation on any JWTs that are received, and account for edge-cases such as JWTs signed using unexpected algorithms
+- enforce a strict whitelist of permitted hosts for the jku header
+- make sure that we are not vulnerable to path traversal or SQL injecion in the kid header parameter
+
+Additional best practice:
+(not strict, but recommended)
+- always set an expiration date for any tokens that we issue
+- avoid sending tokens in URL parameters where possible
+- include the aud (audience) claim (or similar) to specify teh intended recipient of the token. This prevents it from being used on differnet websites
+- enabling the issuing server to revoke tokens (on logout, for example)

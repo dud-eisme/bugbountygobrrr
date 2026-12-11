@@ -1,0 +1,512 @@
+GraphQL API Vulnerabilities
+==========================
+
+GraphQL vulnerabilities generally arise due to implementation and design flaws. For example, the introspection feature may be left active, enabling attackers to query the API in order to glean information about its schema.
+GraphQL attacks usually take the form of malicious requests that can enable an attacker to obtain data or perform unauthorized actions. These attacks can have a severe impact, especially if the user is able to gain admin privileges by manipulating queries or executing a CSRF exploit. Vulnerable GraphQL APIs can also lead to information disclosure issues.
+
+What is GraphQL?
+---------------
+
+GraphQL is an API query language that is designed to facilitate efficient communication between clients and servers. It enables the user to specify exactly what data they want in the response, helping to avoid large response objects and multiple calls that can sometimes be seen with REST APIs.
+GraphQL services define a contract through which client can communicate with a server. The client doesn't need to knwo where the data resides. Instead, clients send queries to a GraphQL server, which fetches data from the relevant places. As GraphQL is platform-agnostic, it can be implemented with a wide range of programming languages and can be used to communicate with virtually any data store.
+
+How GraphQL Works
+----------------
+GraphQL schemas define the structure of the service's data, listing the available objects (known as types), fields and relationships.
+The data described by a GraphQL schema can be manipulated using three types of operations:
+  - queries fetch data
+  - mutations add, change, or remove data
+  - subscriptions are similar to queries, but set up a permanent connection by which a server can proactively push data to a client in the specified format
+All GraphQL operaitons use the same endpoint, and are generally sent as a POST request. This is significantly different to REST APIs, which use operation-specific endpoints across a range of HTTP methods. With GraphQL, the type and name of the operation define how the query is handled, rather than the endpoint is sent to or the HTTP method used.
+
+What is a GraphQL Schema?
+------------------------
+The schema represents a contract between the frontend and teh backend of the service. It defines the data available as a series f types using a human-readable schema definition language. These types can then be implmented by a service.
+Most of the types defined are object types, which define the objects available and the fileds and arguments they have. Each field has its own type, which can either be another object or a scalar, enum, union, interface, or custom type.
+An example, ! operator indicates that the field is non-nullable when called:
+type Product {
+    id: ID!
+    name: String!
+    description: String!
+    price: Int
+}
+
+What are GraphQL Queries?
+------------------------
+Roughly equivalent to GET requests in a REST API.
+Queries usually have the following key components:
+  - a query operation type, this is techinically optoinal but encouraged, as it explicitly tells the server that the incoming request is a query
+  - a auery name, this can be anything we want. The query name is optional, but encouraged as it can help with debugging
+  - a data structure, the data that the query should return
+  - optionally, one or more arguments, these are used to create queries that return details of a specific object
+An example query that requests the name, and description fields of a product with the id of 123:
+query myGetProductQuery {
+    getProduct(id: 123) {
+        name
+        description
+    }
+}
+
+What are GraphQL Mutations?
+--------------------------
+Mutations change data in some way, either adding, deleting, or editing it. They are roughly equivalent to REST API's POST, PUT, and DELETE methods.
+Like queries, mutations have an operation type, name, and structure for the returned data. However, mutations always take an inut of some type. This can be an inline value, but in practice is generally provided as a variable.
+An example, where the service is configured to automatically assign an ID to new products, with returned request:
+mutation {
+    createProduct(name: "Flamin' Cocktail Glasses", listed: "yes") {
+        id
+        name
+        listed
+    }
+}
+response:
+{
+    "data": {
+        "createProduct": {
+            "id": 123,
+            "name": "Flamin' Cocktail Glasses",
+            "listed": "yes"
+        }
+    }
+}
+
+Components of Queries and Mutations
+----------------------------------
+Fields:
+All GraphQL types contain items of queryable data called fields. When we send a query or mutation, we specify which of the fileds we want the API to return. The response mirrors the content specified in the request.
+An example where id, name.firstname, and name.lastname are the requestsed fields:
+query myGetEmployeeQuery {
+    getEmployees {
+        id
+        name {
+            firstname
+            lastname
+        }
+    }
+}
+response:
+{
+    "data": {
+        "getEmployees": [
+            {
+                "id": 1,
+                "name" {
+                    "firstname": "Carlos",
+                    "lastname": "Montoya"
+                }
+            },
+            {
+                "id": 2,
+                "name" {
+                    "firstname": "Peter",
+                    "lastname": "Wiener"
+                }
+            }
+        ]
+    }
+}
+
+Arguments:
+Values provided for specific fields. The arguments that can be accepted for a type are defined in the schema.
+When we send a query or mutation that contains arguments, the GraphQL server determines how to respond based on its configuration. For example, it might return a specific object rather than details of all objects.
+An example that requests getEmployee that takes employee ID as an argument:
+query myGetEmployeeQuery {
+    getEmployees(id:1) {
+        name {
+            firstname
+            lastname
+        }
+    }
+}
+response:
+{
+    "data": {
+        "getEmployees": [
+        {
+            "name" {
+                "firstname": Carlos,
+                "lastname": Montoya
+                }
+            }
+        ]
+    }
+}
+If user-supplied arguments are used to access objects directly then a GraphQL API can be vulnerable to access control vulnerabilities such as IDOR.
+
+Variables:
+Variables enable us to pass dynamic arguments, rather then having arguments directly within the query itself.
+Variable-based queries use the same structure as queries using inline arguments, but certain aspects of the query are taken from a separate JSON-based variables dictionary. They enable us to reuse a common structure among multiple queries, with only the value of the variable itself changing.
+When building a query or mutation that uses variables, we need to:
+  - declare the variable and type
+  - add teh variable name in the appropriate place in the query
+  - pass the variable key and value from the variable dictionary
+An example which passes the ID through a variable:
+query getEmployeeWithVariable($id: ID!) {
+    getEmployees(id:$id) {
+        name {
+            firstname
+            lastname
+        }
+     }
+}
+
+Variables:
+{
+    "id": 1
+}
+In this example, the variable is declared in the first line with ($id:ID!). It is then used as an argument in the second line with (id:$id).
+
+Aliases:
+GraphQL objects cannot contain multiple properties with the same name. For example, the query is invalid because it tries to return the product type twice:
+query getProductDetails {
+    getProduct(id: 1) {
+        id
+        name
+    }
+    getProduct(id: 2) {
+        id
+        name
+    }
+}
+Aliases enable us to bypass this restriction by explicitly naming the properties we want the API to return. We can uses aliases to return multiple instances ofthe same type of object in one request. This helps to reduce the number of API calls needed.
+In the example, the query uses aliases to specify a unique name for both products. This query now passes validation, and the details are returned:
+query getProductDetails {
+    product1: getProduct(id: "1") {
+        id
+        name
+    }
+    product2: getProduct(id: "2") {
+        id
+        name
+    }
+}
+response:
+{
+    "data": {
+        "product1": {
+            "id": 1,
+            "name": "Juice Extractor"
+         },
+        "product2": {
+            "id": 2,
+            "name": "Fruit Overlays"
+        }
+    }
+}
+Using aliases with mutations effectively enables us to send multiple GraphQL messagefs in one HTTP request.
+
+Fragments:
+Reusable parts of queries or mutations. They contain a subset of the fields belonging to the associated type.
+Once defined, they can be included in queries or mutations. If they are subsequently changed, the change is included in every query or mutation that calls the fragment.
+Example, getProduct query in which the details of the product are contained in the productInfo fragment:
+fragment productInfo on Product {
+    id
+    name
+    listed
+}
+query calling the fragment:
+query {
+    getProduct(id: 1) {
+        ...productInfo
+        stock
+    }
+}
+response:
+{
+    "data": {
+        "getProduct": {
+            "id": 1,
+            "name": "Juice Extractor",
+            "listed": "no",
+            "stock": 5
+        }
+    }
+}
+
+Subscriptions:
+A special type of query. They enable clients to establish a long-lived connection with a server so that the server can then push real-time updates to the client without the need to continually poll for data. They are primarily useful for small changes to large objects and for functionality that requires small real-time updates (like chat systems ofr collaborative editing).
+As with regular queries and mutations, the subscription request defines the shape of the dataa to be returned.
+Subscriptions are commonly implemented using WebSockets.
+
+Introspection:
+A built-in GraphQL function that enables us to query a server for information about the schema. It is commonly used by applicaitons such as GraphQL IDEs and documentation generation tools.
+Like regular queries, we can specify the fields and structure of the response we want to be returned. For example, we might want the response to only cntain the names of available mutations.
+Introspection can represent a serious information disclosure risk, as it can be used to access potentially sensitive information (such as filed descriptions) and help an attacker to learn how they can interact with the API. It is best practice for introspection to be disabled in production environments.
+
+Finding GraphQL Endpoints
+------------------------
+
+Before we can test a GraphQL API, we first need to find its endpoint. As GraphQL APIs use the same endpoint for all requests, this is a valuable piece of information.
+
+Universal queries
+----------------
+If we send query{__typenamej} to any GraphQL endpoint, it will include the string {"data": {"__typename": "query"}} somewhere in its response. This is known as a universal query, and is a useful tool in probing whether a URL corresponds to a GraphQL service.
+The query works because every GraphQL endpoint has a reserved filed called __typename that returns the queried object's type as a string.
+
+Common endpoint names
+--------------------
+GraphQL services often use similar endpoint suffixes. When testing for GraphQL endpoints, we should look to send universal queries to the following locations:
+  - /graphql
+  - /api
+  - /api/graphql
+  - /graphql/api
+  - /graphql/graphql
+If these common endpoints don't return a GraphQL response, we could also try appending /v1 to the path.
+GraphQL services will often respond to any non-GraphQL request with a "query not present" or similar error.
+
+Request methods
+--------------
+The next step in trying to find GraphQL endpoints is to test using different request methods.
+It is best practice for production GraphQL endpoints to only accept POST requests that have a content-type of application/json, as this helps to protect against CSRF vulnerabilities. However, some endpoints may accept alternative methods, such as GET requests or POST requests that use a content-type of x-www-form-urlencoded.
+If we cannot find the GraphQL endpoint by sending POST requests to common endpoints, try resending the universal query using alternative HTTP methods.
+
+Initial testing
+--------------
+Once we have discovered the endpoint, we can send some test requests to understand a little more about how it works. If the endpoint is powering a website, try exploiting the web interface in Burp's browser and use the HTTP history to examine the queries that are sent.
+
+Exploiting Unsanitized Arguments
+-------------------------------
+
+A good place to start is testing query arguments. If the API uses arguments to access objects directly, it may be vulnerable to access control vulnerabilities. A user could potentially access information they should not have simply by supplying an argument that corresponds to that information.
+An example of a query that requests a product list:
+query {
+    products {
+        id
+        name
+        listed
+    }
+}
+response:
+{
+    "data": {
+        "products": [
+            {
+                "id": 1,
+                "name": "Product 1",
+                "listed": true
+            },
+            {
+                "id": 2,
+                "name": "Product 2",
+                "listed": true
+            },
+            {
+                "id": 4,
+                "name": "Product 4",
+                "listed": true
+            }
+        ]
+    }
+}
+From this informaion, we can infer:
+  - products are assigned a sequential ID
+  - product ID 3 is missing from the list, possibly because it has been delisted.
+By querying the ID of the missing product, we can get its details.
+query {
+    product(id: 3) {
+        id
+        name
+        listed
+    }
+}
+response:
+{
+    "data": {
+        "product": {
+        "id": 3,
+        "name": "Product 3",
+        "listed": no
+        }
+    }
+}
+
+Discovering Schema Information
+-----------------------------
+
+The next step in testing the API is to piece together information about the underlying schema.
+The best way to do this is to use introspection queries. Introspection is a built-in GraphQL function that enables us to query a server for information about the schema.
+Introspection helps us to understand how we can interact with a GraphQL API. It can also disclose potentially sensitive data, such as description fields.
+
+Using Introspection
+------------------
+To use introspection to discover schema information, , query the __schema field. This field is available on the root type of all queries. Like regular queries, we can specify the fields and structure of the response we want to be returned when running an introspection query. For example, we might want the response to contain on ly the names of available mutations.
+
+Probing for introspection
+------------------------
+We can probe for introspection using the following simple query. If introspeciton is enabled, the response returns the names of all available queries:
+{
+    "query": "{__schema{queryType{name}}}"
+}
+
+Running a full instrospection query
+----------------------------------
+The next step is to run a full introspection query against the endpoint so that we can get as much information on the undrelying schema as possible.
+An example which returns full details on all queries, mutations, subscriptions, types and fragments:
+query IntrospectionQuery {
+    __schema {
+        queryType {
+            name
+        }
+        mutationType {
+            name
+        }
+        subscriptionType {
+            name
+        }
+        types {
+         ...FullType
+        }
+        directives {
+            name
+            description
+            args {
+                ...InputValue
+        }
+        onOperation  #Often needs to be deleted to run query
+        onFragment   #Often needs to be deleted to run query
+        onField      #Often needs to be deleted to run query
+        }
+    }
+}
+
+fragment FullType on __Type {
+    kind
+    name
+    description
+    fields(includeDeprecated: true) {
+        name
+        description
+        args {
+            ...InputValue
+        }
+        type {
+            ...TypeRef
+        }
+        isDeprecated
+        deprecationReason
+    }
+    inputFields {
+        ...InputValue
+    }
+    interfaces {
+        ...TypeRef
+    }
+    enumValues(includeDeprecated: true) {
+        name
+        description
+        isDeprecated
+        deprecationReason
+    }
+    possibleTypes {
+        ...TypeRef
+    }
+}
+
+fragment InputValue on __InputValue {
+    name
+    description
+    type {
+        ...TypeRef
+    }
+    defaultValue
+}
+
+fragment TypeRef on __Type {
+    kind
+    name
+    ofType {
+        kind
+        name
+        ofType {
+            kind
+            name
+            ofType {
+                kind
+                name
+            }
+        }
+    }
+}
+If introspection is enabled but hte above query doesn't run, try removing the onOperation, onFragment, and onField directives. Many endpoints do not accept these directives as part of an introspection query, and we can often have more success with introspection by removing them.
+
+Visualizing introspection results
+--------------------------------
+Responses to introspection queries can be full of information, but are often very long and hard to process.
+We can view relationships between schema entities more easily using a GraphQL visualizer, an online tool that takes the results of an introspection query and produces a visual representation of the returned data, including the relationships between operations and types.
+
+Suggestions
+----------
+Even if introspection is entirely disabled, we can sometimes use suggestions to glean information on an API's structure.
+Suggestions are a feature of the Apollo GraphQL platform in which the server can suggest query is slightly incorrect but still recognizable.
+We can potentially glean useful information from this, as the response is effectively giving away valid parts of the schema.
+Clairvoyance is a tool that uses suggestions to automatically recover all or part of a GraphQL schema, even when introspection is disabled. This makes is significantly less time consuming to piece together information from suggestion responses.
+In Apollo Server v4 and above, suggestions can be disabled using the hideSchemaDetailsFromClientErrors option.
+
+Bypassing GraphQL Introspection Defenses
+---------------------------------------
+
+If we cannot get introspection queries to run for the API we are testing, try inserting a special character after the __schema keyword.
+When developers disable introspection, they could use a regex to exclude the __schema keyword in queries. We should try characters lke spaces, new lines and commas, as they are ignored by GraphQL but not by flawed regex.
+An example:
+{
+    "query": "query{__schema
+    {queryType{name}}}"
+}
+If this doesn't work, try running the probe over an alternative request method, as introspection may only be disabled over POST. Try a GET request, or a POST request with a content type of x-www-form-urlencoded.
+An example:
+GET /graphql?query=query%7B__schema%0A%7BqueryType%7Bname%7D%7D%7D
+
+Bypassing Rate Limiting using Aliases
+------------------------------------
+
+Ordinarlily, GraphQL objects can't contain multiple properties with the same name. Aliases enable us to bypass this restriction by explicitly naming the properties we want the API to return. We can use aliases to return multiple instances of the same type of object in one request
+While aliases are intended to limit the number of API calls we need to make, they can also be used to brute force a GraphQL endpoint.
+Many endpoints will have some sort of rate limiter in place to prevent brute force attacks. Some rate limiters work based on the number of HTTP requests received rather than the number of operations performed on the endpoint. Because aliases effectively enable us to send multiple queries ina single HTTP message, they can bypass this restriction.
+A simplified example of a series of aliased queries checking whether store discount codes are valid:
+query isValidDiscount($code: Int) {
+    isValidDiscount(code:$code){
+        valid
+    }
+    isValidDiscount2:isValidDiscount(code:$code){
+        valid
+    }
+    isValidDiscount3:isValidDiscount(code:$code){
+        valid
+    }
+}
+
+GraphQL CSRF
+-----------
+
+CSRF vulnerabilities enable an attacker to induce users to perform actions that they do not intend to perform. This is done by creating a malicious website that forges a cross-domain request to the vulnerable application.
+GraphQL can be used as a vector for CSRF attacks, whereby an attakcer creates an exploit that causes a victim's browser to send a malicious query as the victim user.
+
+How do CSRF over GraphQL vulnerabilities arise?
+----------------------------------------------
+CSRF vulnerabilities can arise where a GraphQL endpoint does not validate the content type of the requests sent to it and no CSRF tokens are implemented.
+POST requests that use a content type of aplication/json are secure against forgery as long as the content type is validated. In this case, an attacker wouldn't be able to make the victim's browser send this request even if the victim were to visit a malicious site.
+However, alternative methods such as GET, or any request that has a content type of x-www-form-urlencoded, can be sent by a browser and so may leave users vulnerable to attack if the endpoint accepts these requests. Where this is the case, attackers may be able to craft exploits to send malicious requests to the API.
+
+Preventing GraphQL Attacks
+-------------------------
+
+To prevent many common GraphQL attacks, the following steps should be taken when deploying the API into production:
+  - if our API is not intended for use by the general public, disable introspection on it. This makes it harder for an attacker to gain information about how the API works, and reduces the risk of unwanted information disclosure.
+  - if our API is intended fo use by general public, then we will likely need to leave introspection enabled. However, we should review the API's schema to make sure that it does not expose unintended fields to the public.
+  - make sure suggestions are disabled. this prevents attackers form being able to use Clairvoyance or similar tools to glean information about the underlying schema. In Apollo Server v4 and above, we can disable suggestions using the hideSchemaDetailsFromClientErrors option. For earlier versions, https://github.com/apollographql/apollo-server/issues/3919#issuecomment-836503305 .
+  - make sure that the API's schema does not expose any private user fields, such as email addresses or user IDs.
+
+Preventing GraphQL brute force attacks
+-------------------------------------
+To defend against brute force attacks:
+  - limit the query depth of our API's queries. The term "query depth" refers to the number of levels of nesting within a query. Heavily-nested queris can have isgnificant performance implications, and can potentially provide an opportunity for DoS attacks if they are accepted.
+  - configure operation limits. Operation limits enable us to configure the maximum number of unique fields, aliases, and root fields that our API can accept.
+  - configure the maximum amount of bytes a query can contain.
+  - consider implementing cost analysis on our API. Cost analysis is a process whereby a library aplication identifies the resource cost associated with running queries as they are received. If a query would be too computationally complex to run, the API drops it.
+
+Preventing CSRF over GraphQL
+---------------------------
+To defend against GraphQL CSRF vulnerabilities, make sure:
+  - our API only accepts queries over JSON-encoded POST
+  - the API validates that content provided matches the content type
+  - the API has a secure CSRF token mechanism

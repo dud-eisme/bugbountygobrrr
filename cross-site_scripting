@@ -227,7 +227,6 @@ Limitations of this approach:
 - many applications hide their cookies from JS using the HttpOnly flag
 - sessions might be locked to additional factors like the user's IP address
 - the session might time out before we are able to hijack it
-Lab -> requires burp collaborator, but the script i wrote was the same as given in the solution, so lab completed.
 
 Exploiting Cross-Site Scripting to capture passwords
 ---------------------------------------------------

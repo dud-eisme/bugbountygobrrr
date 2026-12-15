@@ -67,7 +67,6 @@ The following method (an example) can be used ot work around this kind of protec
 2. Decide on a very small shortlist of passwords that we think is likely at least one user is likely to have. Crucially, the number of passwords we select must not exceed the number of login attempts allowed.
 3. Using a tool, try each of the selected passwords with each of the candidate uesrnames.
 Account locking also fails to protect against credential stuffing attacks (massive directories containing username:password pairs which are genuine login credentials stolen in data breaches.
-This lab was too tiring, wasn't able to do it bcz my requests took too long, idk why.
 
 User Rate Limiting
 -----------------
@@ -113,14 +112,12 @@ Flawed Two-Factor Verification Logic
 Sometimes flawed logic in two-factor authentication means that after a user has completed the initial login step, the website doesn't adequately verify that the same user is completing the second step.
 For example, the user logs in wiht their normal credentials in the first step. They are then assigned a cookie that relates to their account, before being taken to the second step of the login process. When submitting the verification code, the request uses this cookie to determine which account the user is trying to access.
 In this case, an attacker could login with their own credentials and then change the value of account cookie to any arbitrary username when submitting the verification code.
-Lab skipped, same reason as the previous one i skipped.
 
 Brute-Forcing 2FA Verification Codes
 -----------------------------------
 
 As most verification codes are often a simple 4 or 6-digit number, without adequate brute-force protection, cracking such a code is trivial.
 Some websites attempt to prevent this by automatically logging a suer out if they enter a certain number of incorrect verification codes. This is ineffective in practice because an advanced attacker can even automate this multi-step process by creating macros for Burp Intruder (Turbo Intruder extension can also be used for this purpose).
-Skipping this lab too.
 
 
 Vulnerabilities in other Authentication Mechanisms
